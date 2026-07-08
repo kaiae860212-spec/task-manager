@@ -1,0 +1,530 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0f172a">
+<title>Today's Task</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%230f2350'/><g fill='%2338bdf8'><circle cx='16' cy='16' r='6'/><rect x='15' y='2' width='2' height='5' rx='1'/><rect x='15' y='25' width='2' height='5' rx='1'/><rect x='2' y='15' width='5' height='2' rx='1'/><rect x='25' y='15' width='5' height='2' rx='1'/><rect x='6.1' y='6.1' width='2' height='5' rx='1' transform='rotate(45 7.1 8.6)'/><rect x='22.5' y='21' width='2' height='5' rx='1' transform='rotate(45 23.5 23.5)'/><rect x='21' y='6.1' width='2' height='5' rx='1' transform='rotate(-45 22 8.6)'/><rect x='6.5' y='21' width='2' height='5' rx='1' transform='rotate(-45 7.5 23.5)'/></g></svg>">
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  * { -webkit-tap-highlight-color: transparent; box-sizing: border-box; }
+  body { background: #0f172a; overscroll-behavior: none; }
+  .scrollbar-hide::-webkit-scrollbar { display: none; }
+  .scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
+  #add-modal  { display: none; } #add-modal.open  { display: flex; }
+  #edit-modal { display: none; } #edit-modal.open { display: flex; }
+  #memo-modal { display: none; } #memo-modal.open { display: flex; }
+  #reset-modal{ display: none; } #reset-modal.open{ display: flex; }
+  .tab-btn { transition: all .2s; }
+  .tab-btn.active { color: #38bdf8; border-bottom: 2px solid #38bdf8; }
+  .tab-btn:not(.active) { color: #64748b; border-bottom: 2px solid transparent; }
+  .zone-card { transition: transform .1s; }
+  .zone-card:active { transform: scale(0.98); }
+  input, textarea, select { font-size: 16px !important; } /* prevent iOS zoom */
+  .fab { box-shadow: 0 4px 20px rgba(56,189,248,0.35); }
+</style>
+</head>
+<body class="text-white min-h-screen pb-24">
+
+  <!-- ヘッダー -->
+  <header class="sticky top-0 z-30 bg-slate-950/95 backdrop-blur border-b border-slate-800 px-4 pt-10 pb-0">
+    <div class="flex items-center gap-2 pb-3">
+      <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-sky-400 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/>
+      </svg>
+      <h1 class="text-sm font-bold text-slate-200 uppercase tracking-wider flex-1">Today's Task</h1>
+      <span id="next-reset-label" class="text-[10px] text-slate-600 mr-1"></span>
+      <button onclick="openResetModal()" class="text-[11px] px-2 py-1 rounded-lg border border-slate-700 bg-slate-800 text-slate-500 active:bg-slate-700">設定</button>
+      <button onclick="openMemoModal()" class="ml-1 text-[11px] px-2 py-1 rounded-lg border border-slate-700 bg-slate-800 text-slate-500 active:bg-slate-700">メモ</button>
+      <button onclick="exportData()" class="ml-1 text-[11px] px-2 py-1 rounded-lg border border-slate-700 bg-slate-800 text-slate-500 active:bg-slate-700">💾</button>
+      <label class="ml-1 text-[11px] px-2 py-1 rounded-lg border border-slate-700 bg-slate-800 text-slate-500 active:bg-slate-700 cursor-pointer">
+        📂<input type="file" accept=".json" onchange="importData(event)" class="hidden" />
+      </label>
+    </div>
+    <!-- タブ -->
+    <div class="flex border-b border-slate-800 -mb-px">
+      <button class="tab-btn active flex-1 py-2.5 text-xs font-bold" onclick="switchTab('top',this)">
+        上位20%<span id="badge-top" class="ml-1 text-[10px] font-mono"></span>
+      </button>
+      <button class="tab-btn flex-1 py-2.5 text-xs font-bold" onclick="switchTab('other',this)">
+        その他80%<span id="badge-other" class="ml-1 text-[10px] font-mono"></span>
+      </button>
+      <button class="tab-btn flex-1 py-2.5 text-xs font-bold" onclick="switchTab('backlog',this)">
+        タスク<span id="badge-backlog" class="ml-1 text-[10px] font-mono"></span>
+      </button>
+      <button class="tab-btn flex-1 py-2.5 text-xs font-bold" onclick="switchTab('completed',this)">
+        完了<span id="badge-completed" class="ml-1 text-[10px] font-mono text-green-400"></span>
+      </button>
+    </div>
+  </header>
+
+  <!-- タスクリスト -->
+  <main id="task-list" class="px-4 pt-4 space-y-2.5 pb-6"></main>
+
+  <!-- FAB 追加ボタン -->
+  <button onclick="openAddModal()"
+    class="fab fixed bottom-6 right-5 w-14 h-14 bg-sky-500 hover:bg-sky-400 active:bg-sky-600 rounded-full flex items-center justify-center z-40 transition-all">
+    <svg xmlns="http://www.w3.org/2000/svg" class="h-7 w-7 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4"/>
+    </svg>
+  </button>
+
+  <!-- 追加モーダル -->
+  <div id="add-modal" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 items-end justify-center">
+    <div class="bg-slate-900 border border-slate-700 rounded-t-3xl w-full max-w-lg p-5 pb-10">
+      <div class="w-10 h-1 bg-slate-700 rounded-full mx-auto mb-5"></div>
+      <h3 class="text-sm font-bold text-slate-200 mb-4">タスクを追加</h3>
+      <input id="add-title" type="text" placeholder="タスク名を入力..."
+        class="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-sm text-white mb-3 focus:outline-none focus:border-sky-500/60"
+        onkeydown="if(event.key==='Enter') saveAdd()" />
+      <div class="flex gap-2 mb-3">
+        <div class="flex-1">
+          <label class="text-xs text-slate-500 mb-1 block">期日(任意)</label>
+          <input id="add-due" type="date"
+            class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-slate-300 focus:outline-none focus:border-sky-500/60" />
+        </div>
+        <div class="flex-1">
+          <label class="text-xs text-slate-500 mb-1 block">ゾーン</label>
+          <select id="add-zone"
+            class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-slate-300 focus:outline-none focus:border-sky-500/60">
+            <option value="top">上位20%</option>
+            <option value="other" selected>その他80%</option>
+            <option value="backlog">タスク</option>
+          </select>
+        </div>
+      </div>
+      <label class="flex items-center gap-3 mb-5 cursor-pointer">
+        <input type="checkbox" id="add-repeat" class="w-5 h-5 rounded border-slate-600 bg-slate-800 accent-sky-500" />
+        <span class="text-sm text-slate-300">繰り返しタスク</span>
+      </label>
+      <div class="flex gap-3">
+        <button onclick="closeAddModal()"
+          class="flex-1 py-3 text-sm text-slate-400 bg-slate-800 active:bg-slate-700 rounded-xl border border-slate-700">キャンセル</button>
+        <button onclick="saveAdd()"
+          class="flex-1 py-3 text-sm font-bold text-white bg-sky-600 active:bg-sky-700 rounded-xl">追加</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 編集モーダル -->
+  <div id="edit-modal" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 items-end justify-center">
+    <div class="bg-slate-900 border border-slate-700 rounded-t-3xl w-full max-w-lg p-5 pb-10">
+      <div class="w-10 h-1 bg-slate-700 rounded-full mx-auto mb-5"></div>
+      <h3 class="text-sm font-bold text-slate-200 mb-4">タスクを編集</h3>
+      <input id="edit-title" type="text" placeholder="タスク名"
+        class="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-sm text-white mb-3 focus:outline-none focus:border-sky-500/60"
+        onkeydown="if(event.key==='Enter') saveEdit()" />
+      <div class="flex gap-2 mb-3">
+        <div class="flex-1">
+          <label class="text-xs text-slate-500 mb-1 block">期日</label>
+          <input id="edit-due" type="date"
+            class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-slate-300 focus:outline-none focus:border-sky-500/60" />
+        </div>
+        <div class="flex-1">
+          <label class="text-xs text-slate-500 mb-1 block">ゾーン</label>
+          <select id="edit-zone"
+            class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-slate-300 focus:outline-none focus:border-sky-500/60">
+            <option value="top">上位20%</option>
+            <option value="other">その他80%</option>
+            <option value="backlog">タスク</option>
+          </select>
+        </div>
+      </div>
+      <label class="flex items-center gap-3 mb-5 cursor-pointer">
+        <input type="checkbox" id="edit-repeat" class="w-5 h-5 rounded border-slate-600 bg-slate-800 accent-sky-500" />
+        <span class="text-sm text-slate-300">繰り返しタスク</span>
+      </label>
+      <div class="flex gap-3">
+        <button onclick="closeEditModal()"
+          class="flex-1 py-3 text-sm text-slate-400 bg-slate-800 active:bg-slate-700 rounded-xl border border-slate-700">キャンセル</button>
+        <button onclick="saveEdit()"
+          class="flex-1 py-3 text-sm font-bold text-white bg-sky-600 active:bg-sky-700 rounded-xl">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- メモモーダル -->
+  <div id="memo-modal" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 items-end justify-center">
+    <div class="bg-slate-900 border border-slate-700 rounded-t-3xl w-full max-w-lg p-5 pb-10" style="height:70vh;display:flex;flex-direction:column;">
+      <div class="w-10 h-1 bg-slate-700 rounded-full mx-auto mb-4 flex-shrink-0"></div>
+      <div class="flex items-center justify-between mb-3 flex-shrink-0">
+        <h3 class="text-sm font-bold text-slate-200">メモ</h3>
+        <span class="text-[10px] text-slate-600">自動保存</span>
+      </div>
+      <textarea id="memo-area"
+        class="flex-1 w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-sm text-slate-300 placeholder-slate-600 focus:outline-none focus:border-sky-500/60 resize-none scrollbar-hide"
+        placeholder="今日のメモをここに..."></textarea>
+      <button onclick="closeMemoModal()" class="mt-4 w-full py-3 text-sm font-bold text-white bg-sky-600 active:bg-sky-700 rounded-xl flex-shrink-0">閉じる</button>
+    </div>
+  </div>
+
+  <!-- リセット設定モーダル -->
+  <div id="reset-modal" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 items-end justify-center">
+    <div class="bg-slate-900 border border-slate-700 rounded-t-3xl w-full max-w-lg p-5 pb-10">
+      <div class="w-10 h-1 bg-slate-700 rounded-full mx-auto mb-5"></div>
+      <h3 class="text-sm font-bold text-slate-200 mb-1">リセット時刻の設定</h3>
+      <p class="text-xs text-slate-500 mb-4">繰り返しタスクをその他80%に戻す時刻</p>
+      <div id="reset-times-list" class="space-y-2 mb-4 max-h-40 overflow-y-auto scrollbar-hide"></div>
+      <div class="flex gap-2 mb-5">
+        <input id="new-reset-time" type="time"
+          class="flex-1 bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-slate-300 focus:outline-none focus:border-sky-500/60" />
+        <button onclick="addResetTime()"
+          class="px-5 py-2.5 bg-sky-600 active:bg-sky-700 text-white text-sm font-bold rounded-xl">追加</button>
+      </div>
+      <button onclick="closeResetModal()"
+        class="w-full py-3 text-sm font-bold text-white bg-slate-700 active:bg-slate-600 rounded-xl">閉じる</button>
+    </div>
+  </div>
+
+<script>
+let tasks      = [];
+let completed  = [];
+let editId     = null;
+let idSeq      = 1;
+let resetTimes = ['07:00','20:00'];
+let currentTab = 'top';
+
+// ── ローカル日付 ──────────────────────────────
+function localDateStr(date) {
+  return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;
+}
+
+// ── リセットスロット ──────────────────────────
+function getResetSlot(date) {
+  const hhmm   = date.toTimeString().slice(0,5);
+  const d      = localDateStr(date);
+  const sorted = [...resetTimes].sort();
+  let slot = null;
+  for (const t of sorted) { if (hhmm >= t) slot = `${d}_${t}`; }
+  if (!slot) {
+    const prev = new Date(date);
+    prev.setDate(prev.getDate()-1);
+    slot = `${localDateStr(prev)}_${sorted[sorted.length-1]}`;
+  }
+  return slot;
+}
+
+function checkAndReset() {
+  const now  = new Date();
+  const slot = getResetSlot(now);
+  const last = localStorage.getItem('m-last-reset-slot');
+  if (last === null) { localStorage.setItem('m-last-reset-slot', slot); return; }
+  if (slot !== last) {
+    const recurring = completed.filter(t => t.repeat);
+    completed = [];
+    recurring.forEach(t => tasks.push({...t, zone:'other'}));
+    localStorage.setItem('m-last-reset-slot', slot);
+  }
+}
+
+function updateNextResetLabel() {
+  const now    = new Date();
+  const hhmm   = now.toTimeString().slice(0,5);
+  const sorted = [...resetTimes].sort();
+  let nextTime = sorted.find(t => t > hhmm);
+  let next     = new Date(now);
+  if (nextTime) {
+    const [h,m] = nextTime.split(':').map(Number);
+    next.setHours(h,m,0,0);
+  } else {
+    next.setDate(next.getDate()+1);
+    const [h,m] = sorted[0].split(':').map(Number);
+    next.setHours(h,m,0,0);
+    nextTime = sorted[0];
+  }
+  const diff = Math.round((next - now) / 60000);
+  const hh = Math.floor(diff/60), mm = diff%60;
+  document.getElementById('next-reset-label').textContent =
+    hh > 0 ? `リセット ${hh}h${mm}m後` : `リセット ${mm}m後`;
+}
+
+// ── タブ ─────────────────────────────────────
+function switchTab(tab, el) {
+  currentTab = tab;
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  el.classList.add('active');
+  renderList();
+}
+
+// ── 保存 / 読み込み ───────────────────────────
+function saveAll() {
+  localStorage.setItem('m-tasks',       JSON.stringify(tasks));
+  localStorage.setItem('m-completed',   JSON.stringify(completed));
+  localStorage.setItem('m-idseq',       idSeq);
+  localStorage.setItem('m-reset-times', JSON.stringify(resetTimes));
+}
+
+function loadAll() {
+  try {
+    const t  = localStorage.getItem('m-tasks');
+    const c  = localStorage.getItem('m-completed');
+    const id = localStorage.getItem('m-idseq');
+    const rt = localStorage.getItem('m-reset-times');
+    if (t)  tasks      = JSON.parse(t);
+    if (c)  completed  = JSON.parse(c);
+    if (id) idSeq      = parseInt(id)||1;
+    if (rt) resetTimes = JSON.parse(rt);
+  } catch(e) {}
+}
+
+function isOverdue(d) { return d && d < localDateStr(new Date()); }
+
+// ── カード描画 ────────────────────────────────
+function makeCard(task) {
+  const od    = isOverdue(task.dueDate);
+  const badge = task.repeat
+    ? `<span class="text-[10px] px-1.5 py-0.5 rounded-md bg-indigo-900/60 border border-indigo-700/40 text-indigo-300 font-bold">繰り返し</span>` : '';
+  const zoneColor = {
+    top:     'border-sky-700/40 bg-sky-950/30',
+    other:   'border-slate-700/40 bg-slate-800/50',
+    backlog: 'border-slate-700/40 bg-slate-800/50',
+  }[task.zone] || 'border-slate-700/40 bg-slate-800/50';
+
+  const div = document.createElement('div');
+  div.className = `zone-card flex items-start gap-3 p-4 rounded-2xl border ${zoneColor}`;
+  div.innerHTML = `
+    <button onclick="completeTask('${task.id}')"
+      class="w-6 h-6 mt-0.5 flex-shrink-0 rounded-full border-2 ${od?'border-red-400':'border-slate-600'} flex items-center justify-center active:scale-90 transition-transform">
+    </button>
+    <div class="flex-1 min-w-0" onclick="openEditModal('${task.id}')">
+      <p class="text-sm font-medium leading-snug ${od?'text-red-400':'text-slate-200'}">${task.title}</p>
+      <div class="flex items-center gap-2 mt-1 flex-wrap">
+        ${task.dueDate ? `<span class="text-[11px] ${od?'text-red-400':'text-slate-500'}">${od?'⚠ ':''}${task.dueDate}</span>` : ''}
+        ${badge}
+      </div>
+    </div>
+    <button onclick="deleteTask('${task.id}')"
+      class="w-7 h-7 flex-shrink-0 flex items-center justify-center rounded-xl border border-slate-700 bg-slate-800/60 active:bg-red-500/20 active:border-red-400 transition-all">
+      <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+      </svg>
+    </button>`;
+  return div;
+}
+
+function makeDoneCard(task) {
+  const badge = task.repeat
+    ? `<span class="text-[10px] px-1.5 py-0.5 rounded-md bg-indigo-900/60 border border-indigo-700/40 text-indigo-300 font-bold">繰り返し</span>` : '';
+  const div = document.createElement('div');
+  div.className = 'zone-card flex items-start gap-3 p-4 rounded-2xl border border-green-800/20 bg-green-950/20';
+  div.innerHTML = `
+    <div class="w-6 h-6 mt-0.5 flex-shrink-0 rounded-full bg-green-600/30 border-2 border-green-500/50 flex items-center justify-center">
+      <svg xmlns="http://www.w3.org/2000/svg" class="h-3 w-3 text-green-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"/>
+      </svg>
+    </div>
+    <div class="flex-1 min-w-0">
+      <p class="text-sm font-medium leading-snug text-slate-500 line-through">${task.title}</p>
+      <div class="flex items-center gap-2 mt-1 flex-wrap">
+        ${task.dueDate ? `<span class="text-[11px] text-slate-600">${task.dueDate}</span>` : ''}
+        ${badge}
+      </div>
+      <div class="flex gap-2 mt-2">
+        <button onclick="restoreToZone('${task.id}','top')" class="text-[11px] px-2 py-1 rounded-lg bg-slate-800 border border-slate-700 text-slate-400 active:bg-slate-700">上位20%</button>
+        <button onclick="restoreToZone('${task.id}','other')" class="text-[11px] px-2 py-1 rounded-lg bg-slate-800 border border-slate-700 text-slate-400 active:bg-slate-700">その他</button>
+        <button onclick="restoreToZone('${task.id}','backlog')" class="text-[11px] px-2 py-1 rounded-lg bg-slate-800 border border-slate-700 text-slate-400 active:bg-slate-700">タスク</button>
+      </div>
+    </div>`;
+  return div;
+}
+
+function renderList() {
+  const list = document.getElementById('task-list');
+  list.innerHTML = '';
+
+  let items = currentTab === 'completed'
+    ? completed
+    : tasks.filter(t => t.zone === currentTab);
+
+  if (!items.length) {
+    const empty = document.createElement('div');
+    empty.className = 'text-center pt-16 text-slate-600 text-sm select-none';
+    empty.textContent = currentTab === 'completed' ? '完了タスクはありません' : 'タスクはありません';
+    list.appendChild(empty);
+  } else {
+    items.forEach(t => list.appendChild(
+      currentTab === 'completed' ? makeDoneCard(t) : makeCard(t)
+    ));
+  }
+
+  // バッジ更新
+  const counts = {
+    top:       tasks.filter(t=>t.zone==='top').length,
+    other:     tasks.filter(t=>t.zone==='other').length,
+    backlog:   tasks.filter(t=>t.zone==='backlog').length,
+    completed: completed.length,
+  };
+  Object.entries(counts).forEach(([k,v]) => {
+    const el = document.getElementById(`badge-${k}`);
+    if (el) el.textContent = v > 0 ? v : '';
+  });
+  saveAll();
+}
+
+// ── タスク操作 ────────────────────────────────
+function completeTask(id) {
+  const idx = tasks.findIndex(t=>t.id===id);
+  if (idx===-1) return;
+  completed.unshift(tasks[idx]); tasks.splice(idx,1); renderList();
+}
+function restoreToZone(id, zone) {
+  const idx = completed.findIndex(t=>t.id===id);
+  if (idx===-1) return;
+  tasks.push({...completed[idx], zone}); completed.splice(idx,1); renderList();
+}
+function deleteTask(id) {
+  tasks     = tasks.filter(t=>t.id!==id);
+  completed = completed.filter(t=>t.id!==id);
+  renderList();
+}
+
+// ── 追加モーダル ──────────────────────────────
+function openAddModal() {
+  document.getElementById('add-title').value  = '';
+  document.getElementById('add-due').value    = '';
+  document.getElementById('add-zone').value   = currentTab === 'completed' ? 'other' : currentTab;
+  document.getElementById('add-repeat').checked = false;
+  document.getElementById('add-modal').classList.add('open');
+  setTimeout(() => document.getElementById('add-title').focus(), 100);
+}
+function closeAddModal() { document.getElementById('add-modal').classList.remove('open'); }
+function saveAdd() {
+  const title = document.getElementById('add-title').value.trim();
+  if (!title) return;
+  tasks.push({
+    id: `m${idSeq++}`,
+    title,
+    dueDate: document.getElementById('add-due').value || null,
+    zone:    document.getElementById('add-zone').value,
+    repeat:  document.getElementById('add-repeat').checked,
+  });
+  closeAddModal(); renderList();
+}
+
+// ── 編集モーダル ──────────────────────────────
+function openEditModal(id) {
+  const task = tasks.find(t=>t.id===id); if (!task) return;
+  editId = id;
+  document.getElementById('edit-title').value    = task.title;
+  document.getElementById('edit-due').value      = task.dueDate || '';
+  document.getElementById('edit-zone').value     = task.zone;
+  document.getElementById('edit-repeat').checked = !!task.repeat;
+  document.getElementById('edit-modal').classList.add('open');
+  setTimeout(() => document.getElementById('edit-title').focus(), 100);
+}
+function closeEditModal() { editId = null; document.getElementById('edit-modal').classList.remove('open'); }
+function saveEdit() {
+  const task  = tasks.find(t=>t.id===editId); if (!task) return;
+  const title = document.getElementById('edit-title').value.trim(); if (!title) return;
+  task.title   = title;
+  task.dueDate = document.getElementById('edit-due').value || null;
+  task.zone    = document.getElementById('edit-zone').value;
+  task.repeat  = document.getElementById('edit-repeat').checked;
+  closeEditModal(); renderList();
+}
+
+// ── メモモーダル ──────────────────────────────
+function openMemoModal() {
+  document.getElementById('memo-area').value = localStorage.getItem('m-memo') || '';
+  document.getElementById('memo-modal').classList.add('open');
+}
+function closeMemoModal() { document.getElementById('memo-modal').classList.remove('open'); }
+document.getElementById('memo-area').addEventListener('input', e => {
+  localStorage.setItem('m-memo', e.target.value);
+});
+
+// ── リセット設定モーダル ───────────────────────
+function openResetModal()  { renderResetList(); document.getElementById('reset-modal').classList.add('open'); }
+function closeResetModal() { document.getElementById('reset-modal').classList.remove('open'); saveAll(); updateNextResetLabel(); }
+function renderResetList() {
+  const el = document.getElementById('reset-times-list');
+  el.innerHTML = '';
+  if (!resetTimes.length) {
+    el.innerHTML = '<p class="text-xs text-slate-600 text-center py-2">設定なし</p>'; return;
+  }
+  [...resetTimes].sort().forEach(t => {
+    const row = document.createElement('div');
+    row.className = 'flex items-center justify-between px-3 py-2.5 bg-slate-800/60 rounded-xl border border-slate-700/40';
+    row.innerHTML = `<span class="text-sm font-mono text-slate-200">${t}</span>
+      <button onclick="removeResetTime('${t}')" class="w-7 h-7 flex items-center justify-center rounded-lg border border-slate-600 active:border-red-400 active:bg-red-500/10">
+        <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+        </svg>
+      </button>`;
+    el.appendChild(row);
+  });
+}
+function addResetTime() {
+  const v = document.getElementById('new-reset-time').value;
+  if (!v || resetTimes.includes(v)) return;
+  resetTimes.push(v);
+  document.getElementById('new-reset-time').value = '';
+  renderResetList();
+}
+function removeResetTime(t) { resetTimes = resetTimes.filter(x=>x!==t); renderResetList(); }
+
+// ── モーダル外タップで閉じる ───────────────────
+['add-modal','edit-modal','memo-modal','reset-modal'].forEach(id => {
+  document.getElementById(id).addEventListener('click', function(e) {
+    if (e.target === this) this.classList.remove('open');
+  });
+});
+document.addEventListener('keydown', e => {
+  if (e.key==='Escape') {
+    ['add-modal','edit-modal','memo-modal','reset-modal'].forEach(id =>
+      document.getElementById(id).classList.remove('open'));
+  }
+});
+
+// ── エクスポート / インポート ──────────────────
+function exportData() {
+  const data = {
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    tasks,
+    completed,
+    idSeq,
+    resetTimes,
+    memo: localStorage.getItem('m-memo') || '',
+    lastResetSlot: localStorage.getItem('m-last-reset-slot') || '',
+  };
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  const d = new Date();
+  a.download = `TodayPanel_mobile_backup_${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}.json`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+function importData(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = e => {
+    try {
+      const data = JSON.parse(e.target.result);
+      if (!data.version || !Array.isArray(data.tasks)) throw new Error('invalid');
+      tasks      = data.tasks      || [];
+      completed  = data.completed  || [];
+      idSeq      = data.idSeq      || 1;
+      resetTimes = data.resetTimes || ['07:00','20:00'];
+      if (data.memo)          localStorage.setItem('m-memo', data.memo);
+      if (data.lastResetSlot) localStorage.setItem('m-last-reset-slot', data.lastResetSlot);
+      saveAll(); renderList(); updateNextResetLabel();
+      alert('✅ 復元しました');
+    } catch { alert('❌ ファイルが正しくありません'); }
+  };
+  reader.readAsText(file);
+  event.target.value = '';
+}
+
+// ── 初期化 ────────────────────────────────────
+loadAll(); checkAndReset(); renderList(); updateNextResetLabel();
+setInterval(() => { checkAndReset(); updateNextResetLabel(); renderList(); }, 60000);
+</script>
+</body>
+</html>
